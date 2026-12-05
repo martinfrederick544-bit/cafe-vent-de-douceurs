@@ -19,6 +19,7 @@ function openDeliveryBig(o) {
     h("h2", { style: "margin:12px 0 0;font-size:1.8rem" }, o.user_name),
     h("div", { style: "margin:12px 0" }, floorBlock(o.location, o.floor, "lg")),
     h("div", { style: "display:flex;gap:12px;flex-wrap:wrap;justify-content:center" }, o.personal_mug ? [cupImg("perso", 170)] : (o.cup_numbers || []).map((n) => cupImg(n, 170))),
+    o.comment ? h("div", { class: "ovComment", style: "text-align:left" }, "💬 " + o.comment) : null,
     doneBtn,
   ]));
 }
@@ -40,7 +41,7 @@ function deliveryCard(o) {
       it.icon ? iconImg(it.icon, { class: "big", alt: it.name, style: "width:44px;height:44px" }) : null,
       h("div", { class: "desc" }, [h("b", {}, (count > 1 ? count + " × " : "") + it.name), h("div", { class: "muted small" }, describeItem(it) || "Nature"), it.syrup ? levelBadge(it.syrup.level) : null]),
     ]))),
-    o.comment ? h("div", { class: "banner", style: "margin:8px 0 0" }, "💬 " + o.comment) : null,
+    o.comment ? h("div", { class: "ovComment small" }, "💬 " + o.comment) : null,
     h("div", { class: "muted small", style: "text-align:center;margin-top:10px;font-weight:700" }, done ? "Touche pour ouvrir" : "Touche pour ouvrir et marquer « Livré »"),
   ]);
 }

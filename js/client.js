@@ -17,6 +17,18 @@ function levelBadge(level) {
   return h("span", { class: "levelBadge", style: "border-color:" + c + ";color:" + c }, LEVELS_SHORT[level]);
 }
 
+/** Horaire du café (jours et périodes ouverts). */
+function openSchedule() {
+  const s = State.settings || {}; const per = timedPeriods(); const hours = s.hours || {};
+  const hm = (v) => { const m = hhmmToMin(v); return Math.floor(m / 60) + " h " + String(m % 60).padStart(2, "0"); };
+  const rows = DAY_KEYS.map((day) => {
+    const open = per.filter((p) => (hours[day] || []).includes(p.k));
+    return h("div", { class: "txRow" }, [h("b", {}, DAY_LABELS[day]), h("span", {}, open.length ? open.map((p) => hm(p.start) + "–" + hm(p.end)).join(", ") : "fermé")]);
+  });
+  const next = nextOpeningText();
+  openSheet("Horaire du café", [next ? h("p", {}, ["Prochaine ouverture : ", h("b", {}, next)]) : null, h("div", {}, rows)]);
+}
+
 /* ---------- mode test (cet appareil seulement) ---------- */
 /** Recharge tout ce que le mode test peut changer (après activation, effacement ou sortie). */
 async function reloadAfterTest() {
@@ -325,7 +337,13 @@ function renderOrderScreen() {
   if (p.balance_cents < 0) banners.push(h("div", { class: "banner bad" }, ["💰 Ton solde est négatif : ", h("b", {}, money(p.balance_cents)), ". Passe voir Audrey ou Julie pour recharger ton portefeuille."]));
   else if (low) banners.push(h("div", { class: "banner warn" }, ["💰 Solde bas : ", h("b", {}, money(p.balance_cents)), ". Pense à faire recharger ton portefeuille auprès d'Audrey ou Julie."]));
   const nb = notifBanner("client"); if (nb) banners.push(nb);
-  if (!isCafeOpenNow()) banners.push(h("div", { class: "banner" }, [h("b", {}, "Le café est fermé en ce moment. "), "Tu peux quand même préparer ta commande : elle sera servie à la prochaine période d'ouverture."]));
+  if (!isCafeOpenNow()) {
+    const next = nextOpeningText();
+    banners.push(h("div", { class: "banner" }, [h("b", {}, "Le café est fermé en ce moment. "),
+      next ? ["Prochaine ouverture : ", h("b", {}, next), ". "] : null,
+      "Tu peux quand même préparer ta commande : elle sera servie à ce moment-là.",
+      h("div", { style: "margin-top:8px" }, h("button", { class: "btn sm", type: "button", onClick: () => openSchedule() }, "🕘 Voir l'horaire du café"))]));
+  }
   if (State.loyalty.available > 0) banners.push(h("div", { class: "banner good" }, ["🎁 Tu as ", h("b", {}, String(State.loyalty.available)), " boisson(s) gratuite(s) à utiliser dans ton panier !"]));
 
   if (State.settings.pickup_local) banners.push(h("div", { class: "banner" }, ["📍 Local de ramassage aujourd'hui : ", h("b", {}, State.settings.pickup_local)]));
@@ -431,7 +449,7 @@ async function submitOrder(btn, err) {
   if (!testId() && p.balance_cents - t.total < -(State.settings.credit_limit_cents || 0)) return showErr(err, ERRORS_FR.CREDIT_LIMIT_REACHED);
   if (!isCafeOpenNow()) {
     const ok = await confirmDialog("Le café n'est pas ouvert",
-      "Veux-tu quand même envoyer ta commande ?\n\nElle sera préparée à la prochaine période d'ouverture.", "Poursuivre ma commande", "Annuler");
+      "Veux-tu quand même envoyer ta commande ?\n\nElle sera préparée à la prochaine ouverture" + (nextOpeningText() ? " : " + nextOpeningText() : "") + ".", "Poursuivre ma commande", "Annuler");
     if (!ok) return;
   }
   btn.disabled = true; UI.busy = true;

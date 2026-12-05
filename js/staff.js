@@ -105,6 +105,7 @@ function orderTile(o) {
   return h("button", { class: "orderTile", type: "button", "aria-label": "Ouvrir la commande de " + o.user_name, onClick: () => { StaffUI.orderOpenId = o.id; StaffUI.cupPick = null; render(); } }, [
     photo ? h("img", { class: "tilePhoto", src: photo, alt: "" }) : h("div", { class: "tilePhoto ph" }, initials(o.user_name)),
     h("div", { class: "tileName" }, o.user_name),
+    o.comment ? h("div", { class: "tileComment", title: "Commentaire" }, "💬 Commentaire") : null,
   ]);
 }
 
@@ -215,8 +216,9 @@ function orderOverlay(o) {
   return h("div", { class: "orderFull", role: "dialog", "aria-label": "Commande de " + o.user_name }, [
     h("button", { class: "ovClose", type: "button", "aria-label": "Fermer", onClick: close }, "✕ Fermer"),
     h("div", { class: "ovBody" }, [
-      head, cupBlock, itemsBlock, modeBlock,
-      o.comment ? h("div", { class: "banner", style: "font-size:1.2rem" }, "💬 " + o.comment) : null,
+      head,
+      o.comment ? h("div", { class: "ovComment" }, [h("div", { class: "ovCommentTitle" }, "💬 Commentaire du client"), o.comment]) : null,
+      cupBlock, itemsBlock, modeBlock,
       actions,
     ]),
   ]);
@@ -296,7 +298,7 @@ function staffOrderCard(o) {
     cupsNode,
     modeRow,
     h("div", {}, groupItems(o.items).map(({ it, count }) => staffItemRow(it, count))),
-    o.comment ? h("div", { class: "banner", style: "margin:8px 0 0" }, "💬 " + o.comment) : null,
+    o.comment ? h("div", { class: "ovComment small" }, "💬 " + o.comment) : null,
     o.status === "COMPLÉTÉE" && o.mode === "deliver" ? h("div", { class: "small", style: "margin-top:8px;font-weight:700;color:" + (o.delivered_at ? "var(--good)" : "var(--warn)") },
       o.delivered_at ? "🛒 Livrée à " + fmtTime(new Date(o.delivered_at).getTime()) : "🛒 En attente de livraison") : null,
     mugBox,
@@ -382,11 +384,16 @@ function rerenderClientsList() {
   clientRows(shown, list.length).forEach((n) => el.appendChild(n));
   ensurePhotos(shown.filter((u) => u.has_photo).map((u) => u.id)).then((n) => { if (n) rerenderClientsList(); }).catch(() => {});
 }
+/** Clé de comparaison des noms (sans accents ni majuscules). */
+const nameKey = (s) => normKey(s).replace(/[^a-z]/g, "");
+/** Autres comptes qui portent le même nom que u. */
+function sameNameUsers(u) { const k = nameKey(u.name); return (State.users || []).filter((x) => x.id !== u.id && k && nameKey(x.name) === k); }
 function clientRows(shown, total) {
   const low = (State.settings || {}).low_balance_cents || 0;
   const rows = shown.map((u) => h("div", { class: "userRow" }, [
     avatar(u.name, State.photoCache[u.id], 48, !u.has_photo, true),
-    h("div", { class: "meta" }, [h("b", {}, u.name), h("small", {}, `${u.location || "—"} · ${u.email || ""}`)]),
+    h("div", { class: "meta" }, [h("b", {}, u.name), h("small", {}, `${u.location || "—"} · ${u.email || ""}`),
+      sameNameUsers(u).length ? h("small", { class: "dupWarn" }, "⚠️ Nom en double : vérifie le courriel avant de recharger") : null]),
     h("span", { class: "pill " + (u.balance_cents < low ? "warn" : "good") }, [h("b", {}, money(u.balance_cents))]),
     h("div", { class: "row", style: "gap:6px" }, [
       h("button", { class: "btn sm good", type: "button", onClick: () => openTopup(u) }, "＋ Recharger"),
@@ -421,7 +428,10 @@ function openTopup(u) {
       closeSheet(); toast(`${u.name} : nouveau solde ${money(r.balance_cents)} ✅`, "good"); render();
     } catch (e) { showErr(err, errText(e)); go.disabled = false; }
   };
+  const dups = sameNameUsers(u);
   openSheet("Recharger — " + u.name, [
+    h("p", { style: "margin:0 0 4px" }, ["Compte : ", h("b", {}, u.email || "—")]),
+    dups.length ? h("div", { class: "banner warn" }, [h("b", {}, "⚠️ Attention : " + (dups.length + 1) + " comptes portent ce nom. "), "Recharge celui avec lequel la personne se connecte. Autre(s) compte(s) : ", dups.map((x) => x.email).join(", ")]) : null,
     h("p", { class: "muted" }, ["Solde actuel : ", h("b", {}, money(u.balance_cents))]),
     h("div", { class: "seg", style: "margin-bottom:10px" }, [segAdd, segSub]),
     quick, h("label", {}, "Montant"), amount, h("label", {}, "Note"), note, go, err,
@@ -485,7 +495,7 @@ function renderStaffCups() {
         if (!use) return toast(`Tasse ${c.number} disponible`);
         const ok = await confirmDialog(`Tasse n° ${c.number}`, `${o ? "Commande de " + o.user_name + ". " : ""}Marquer cette tasse comme retournée et disponible ?`, "Tasse retournée", "Non");
         if (ok) { try { await staffReturnCup(c.number); await loadCups(); toast(`Tasse ${c.number} disponible ✅`, "good"); render(); } catch (e) { toast(errText(e), "bad"); } }
-      } }, [cupImg(c.number, 64), h("small", {}, use ? (o ? o.user_name : "en usage") : "disponible")]);
+      } }, [cupImg(c.number, 64), h("small", {}, use ? (o ? o.user_name : (c.user_name || "en usage")) : "disponible")]);
   });
   return staffShell("staff_cups", [h("div", { class: "card" }, [
     h("div", { class: "row between" }, [h("h2", { style: "margin:0" }, "Tasses numérotées"), h("span", { class: "pill" }, [h("b", {}, String(inUse)), ` en usage / ${State.cups.length}`])]),

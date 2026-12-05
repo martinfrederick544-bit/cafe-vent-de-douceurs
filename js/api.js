@@ -135,6 +135,15 @@ async function loadCups() {
     tests.filter((o) => o.status !== "ANNULÉE").forEach((o) => (o.cup_numbers || []).forEach((num) => { if (ov.cups[num] !== "available") use[num] = o.id; }));
     c = Array.from({ length: n }, (_v, i) => { const num = i + 1; return use[num] ? { number: num, status: "in_use", order_id: use[num] } : { number: num, status: "available", order_id: null }; });
   }
+  // nom du client pour chaque tasse en usage (même si la commande date d'un autre jour)
+  const ids = [...new Set(c.filter((x) => x.status === "in_use" && x.order_id).map((x) => x.order_id))];
+  if (ids.length) {
+    try {
+      const rows = unwrap(await sb.from("vd_orders").select("id,user_name").in("id", ids)) || [];
+      const nm = {}; rows.forEach((r) => { nm[r.id] = r.user_name; });
+      c = c.map((x) => (x.order_id && nm[x.order_id] ? Object.assign({}, x, { user_name: nm[x.order_id] }) : x));
+    } catch (_e) { /* non bloquant */ }
+  }
   State.cups = c;
 }
 async function loadUsers() {
@@ -277,6 +286,32 @@ function currentPeriodKey() {
     if (min >= hhmmToMin(p.start) && min <= hhmmToMin(p.end)) return p.k;
   }
   return null;
+}
+/** Prochaine ouverture du café (date + période), d'après l'horaire. null si inconnue. */
+function nextOpening() {
+  const per = timedPeriods(); if (!per.length || !State.settings) return null;
+  const hours = State.settings.hours || {};
+  const keys = ["sun", "mon", "tue", "wed", "thu", "fri", "sat"];
+  const now = new Date();
+  for (let d = 0; d < 21; d++) {
+    const day = new Date(now.getFullYear(), now.getMonth(), now.getDate() + d);
+    const open = hours[keys[day.getDay()]] || [];
+    const list = per.filter((p) => open.includes(p.k)).sort((a, b) => hhmmToMin(a.start) - hhmmToMin(b.start));
+    for (const p of list) {
+      const m = hhmmToMin(p.start); const t = new Date(day); t.setHours(Math.floor(m / 60), m % 60, 0, 0);
+      if (t > now) return { date: t, period: p.k };
+    }
+  }
+  return null;
+}
+/** « mercredi à 10 h 05 (période 2) » */
+function nextOpeningText() {
+  const n = nextOpening(); if (!n) return "";
+  const d = n.date, now = new Date();
+  const days = Math.round((new Date(d.getFullYear(), d.getMonth(), d.getDate()) - new Date(now.getFullYear(), now.getMonth(), now.getDate())) / 86400000);
+  const jours = ["dimanche", "lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi"];
+  const quand = days === 0 ? "aujourd'hui" : days === 1 ? "demain" : days < 7 ? jours[d.getDay()] : jours[d.getDay()] + " " + d.getDate() + " " + MOIS_FR[d.getMonth()];
+  return quand + " à " + d.getHours() + " h " + String(d.getMinutes()).padStart(2, "0") + " (période " + String(n.period).replace(/^P/i, "") + ")";
 }
 function isCafeOpenNow() {
   if (!State.settings) return true;
